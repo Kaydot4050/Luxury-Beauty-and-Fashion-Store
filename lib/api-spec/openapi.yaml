@@ -3,20 +3,23 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: API for the Lumé Ghana beauty and fashion storefront.
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: storefront
+  - name: account
+  - name: checkout
+  - name: admin
+  - name: storage
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,13 +27,1223 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /storefront/home:
+    get:
+      operationId: getHome
+      tags: [storefront]
+      summary: Load home page content
+      responses:
+        "200":
+          description: Home page content
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HomeResponse"
+  /categories:
+    get:
+      operationId: listCategories
+      tags: [storefront]
+      summary: List product categories
+      responses:
+        "200":
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Category"
+  /delivery-zones:
+    get:
+      operationId: listDeliveryZones
+      tags: [storefront]
+      summary: List Ghana delivery regions and fees
+      responses:
+        "200":
+          description: Active delivery zones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeliveryZone"
+  /products:
+    get:
+      operationId: listProducts
+      tags: [storefront]
+      summary: Search and filter products
+      parameters:
+        - name: query
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: minPrice
+          in: query
+          schema: { type: number, minimum: 0 }
+        - name: maxPrice
+          in: query
+          schema: { type: number, minimum: 0 }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [popular, price_low, price_high, newest, rating]
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 48, default: 12 }
+      responses:
+        "200":
+          description: Product search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductListResponse"
+  /products/{slug}:
+    get:
+      operationId: getProduct
+      tags: [storefront]
+      summary: Get a product and related items
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Product details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /newsletter:
+    post:
+      operationId: subscribeNewsletter
+      tags: [storefront]
+      summary: Subscribe to the newsletter
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewsletterInput"
+      responses:
+        "201":
+          description: Subscription saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /checkout/quote:
+    post:
+      operationId: getCheckoutQuote
+      tags: [checkout]
+      summary: Calculate Ghana delivery and discount totals
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutQuoteInput"
+      responses:
+        "200":
+          description: Server-calculated quote in Ghana cedis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutQuote"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /checkout/status:
+    get:
+      operationId: getCheckoutStatus
+      tags: [checkout]
+      summary: Check whether online payment is configured
+      responses:
+        "200":
+          description: Payment readiness status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutStatus"
+  /checkout/initialize:
+    post:
+      operationId: initializeCheckout
+      tags: [checkout]
+      summary: Start a secure online payment
+      description: Returns a clear unavailable response until a payment provider is configured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutInput"
+      responses:
+        "503":
+          description: Online payment is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutUnavailable"
+  /tracking:
+    get:
+      operationId: trackOrder
+      tags: [account]
+      summary: Track an order using order number and phone
+      parameters:
+        - name: orderNumber
+          in: query
+          required: true
+          schema: { type: string }
+        - name: phone
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Order tracking status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderTracking"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /account:
+    get:
+      operationId: getAccount
+      tags: [account]
+      summary: Get the signed-in customer profile
+      responses:
+        "200":
+          description: Customer profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /account/orders:
+    get:
+      operationId: listAccountOrders
+      tags: [account]
+      summary: List the signed-in customer's orders
+      responses:
+        "200":
+          description: Customer orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /wishlist:
+    get:
+      operationId: listWishlist
+      tags: [account]
+      summary: Get saved products
+      responses:
+        "200":
+          description: Saved products
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductCard"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: addWishlistItem
+      tags: [account]
+      summary: Save a product
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WishlistInput"
+      responses:
+        "201":
+          description: Product saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /wishlist/{productSlug}:
+    delete:
+      operationId: removeWishlistItem
+      tags: [account]
+      summary: Remove a saved product
+      parameters:
+        - name: productSlug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Product removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /reviews:
+    post:
+      operationId: createReview
+      tags: [account]
+      summary: Submit a product review for moderation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewInput"
+      responses:
+        "201":
+          description: Review submitted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /admin/summary:
+    get:
+      operationId: getAdminSummary
+      tags: [admin]
+      summary: View sales and inventory overview
+      responses:
+        "200":
+          description: Admin dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSummary"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/products:
+    get:
+      operationId: listAdminProducts
+      tags: [admin]
+      summary: List products for management
+      responses:
+        "200":
+          description: Products
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductCard"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createAdminProduct
+      tags: [admin]
+      summary: Add a product
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInput"
+      responses:
+        "201":
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductCard"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/products/{id}:
+    patch:
+      operationId: updateAdminProduct
+      tags: [admin]
+      summary: Edit a product
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductUpdate"
+      responses:
+        "200":
+          description: Product updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductCard"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteAdminProduct
+      tags: [admin]
+      summary: Remove a product
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Product deleted
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/categories:
+    post:
+      operationId: createAdminCategory
+      tags: [admin]
+      summary: Create a category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryInput"
+      responses:
+        "201":
+          description: Category created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/categories/{id}:
+    patch:
+      operationId: updateAdminCategory
+      tags: [admin]
+      summary: Update a category
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryInput"
+      responses:
+        "200":
+          description: Category updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteAdminCategory
+      tags: [admin]
+      summary: Delete a category
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Category deleted
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/delivery-zones:
+    get:
+      operationId: listAdminDeliveryZones
+      tags: [admin]
+      summary: Manage regional delivery fees
+      responses:
+        "200":
+          description: Delivery zones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeliveryZone"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createAdminDeliveryZone
+      tags: [admin]
+      summary: Add or configure a delivery region
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryZoneInput"
+      responses:
+        "201":
+          description: Delivery zone created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryZone"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/delivery-zones/{id}:
+    patch:
+      operationId: updateAdminDeliveryZone
+      tags: [admin]
+      summary: Update a regional delivery fee
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryZoneUpdate"
+      responses:
+        "200":
+          description: Delivery zone updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryZone"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/orders:
+    get:
+      operationId: listAdminOrders
+      tags: [admin]
+      summary: View customer orders
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderSummary"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/orders/{id}/status:
+    patch:
+      operationId: updateAdminOrderStatus
+      tags: [admin]
+      summary: Change an order's fulfillment status
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderStatusInput"
+      responses:
+        "200":
+          description: Updated order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderSummary"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/customers:
+    get:
+      operationId: listAdminCustomers
+      tags: [admin]
+      summary: View customer accounts
+      responses:
+        "200":
+          description: Customers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CustomerProfile"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/discounts:
+    get:
+      operationId: listAdminDiscounts
+      tags: [admin]
+      summary: List discount codes
+      responses:
+        "200":
+          description: Discounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DiscountCode"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createAdminDiscount
+      tags: [admin]
+      summary: Create a discount code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscountInput"
+      responses:
+        "201":
+          description: Discount created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscountCode"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/discounts/{id}:
+    patch:
+      operationId: updateAdminDiscount
+      tags: [admin]
+      summary: Update a discount code
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscountUpdate"
+      responses:
+        "200":
+          description: Discount updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscountCode"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteAdminDiscount
+      tags: [admin]
+      summary: Delete a discount code
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Discount deleted
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/banners:
+    get:
+      operationId: listAdminBanners
+      tags: [admin]
+      summary: List homepage banners
+      responses:
+        "200":
+          description: Banners
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Banner"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createAdminBanner
+      tags: [admin]
+      summary: Create a homepage banner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BannerInput"
+      responses:
+        "201":
+          description: Banner created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Banner"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/banners/{id}:
+    patch:
+      operationId: updateAdminBanner
+      tags: [admin]
+      summary: Edit a homepage banner
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BannerUpdate"
+      responses:
+        "200":
+          description: Banner updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Banner"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteAdminBanner
+      tags: [admin]
+      summary: Remove a homepage banner
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Banner removed
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/reviews:
+    get:
+      operationId: listAdminReviews
+      tags: [admin]
+      summary: Review submitted ratings
+      responses:
+        "200":
+          description: Reviews
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Review"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /admin/reviews/{id}/status:
+    patch:
+      operationId: updateAdminReviewStatus
+      tags: [admin]
+      summary: Approve or hide a customer review
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewStatusInput"
+      responses:
+        "200":
+          description: Review status updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /storage/uploads/request-url:
+    post:
+      operationId: requestUploadUrl
+      tags: [storage]
+      summary: Request a presigned URL for product image upload
+      description: The browser uploads image bytes directly to object storage.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadUrlRequest"
+      responses:
+        "200":
+          description: Presigned URL generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadUrlResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /storage/public-objects/{filePath}:
+    get:
+      operationId: getPublicObject
+      tags: [storage]
+      summary: Serve a public object
+      parameters:
+        - name: filePath
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Public object content
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /storage/objects/{objectPath}:
+    get:
+      operationId: getStorageObject
+      tags: [storage]
+      summary: Serve an uploaded product image
+      parameters:
+        - name: objectPath
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Uploaded object content
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Unauthorized:
+      description: Sign in required
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Forbidden:
+      description: Admin access required
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
   schemas:
     HealthStatus:
       type: object
       properties:
-        status:
-          type: string
+        status: { type: string }
+      required: [status]
+    ErrorResponse:
+      type: object
+      properties:
+        error: { type: string }
+      required: [error]
+    SuccessResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+      required: [success, message]
+    Category:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: ["string", "null"] }
+        imageUrl: { type: ["string", "null"] }
+        productCount: { type: integer }
+      required: [id, slug, name, description, imageUrl, productCount]
+    ProductCard:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        name: { type: string }
+        categorySlug: { type: string }
+        categoryName: { type: string }
+        description: { type: string }
+        priceGhs: { type: number }
+        compareAtPriceGhs: { type: ["number", "null"] }
+        images:
+          type: array
+          items: { type: string }
+        colors:
+          type: array
+          items: { type: string }
+        sizes:
+          type: array
+          items: { type: string }
+        rating: { type: number }
+        reviewCount: { type: integer }
+        badge:
+          type: ["string", "null"]
+          enum: [new, best-seller, sale, null]
+        stock: { type: integer }
+        createdAt: { type: string, format: date-time }
       required:
-        - status
-
+        [id, slug, name, categorySlug, categoryName, description, priceGhs, compareAtPriceGhs, images, colors, sizes, rating, reviewCount, badge, stock, createdAt]
+    ProductVariant:
+      type: object
+      properties:
+        id: { type: integer }
+        sku: { type: string }
+        color: { type: ["string", "null"] }
+        size: { type: ["string", "null"] }
+        stock: { type: integer }
+        priceDeltaGhs: { type: number }
+      required: [id, sku, color, size, stock, priceDeltaGhs]
+    Review:
+      type: object
+      properties:
+        id: { type: integer }
+        productId: { type: integer }
+        customerName: { type: string }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        body: { type: string }
+        status: { type: string, enum: [pending, approved, hidden] }
+        createdAt: { type: string, format: date-time }
+      required: [id, productId, customerName, rating, body, status, createdAt]
+    ProductDetail:
+      allOf:
+        - $ref: "#/components/schemas/ProductCard"
+        - type: object
+          properties:
+            details: { type: string }
+            ingredients: { type: ["string", "null"] }
+            variants:
+              type: array
+              items: { $ref: "#/components/schemas/ProductVariant" }
+            reviews:
+              type: array
+              items: { $ref: "#/components/schemas/Review" }
+            relatedProducts:
+              type: array
+              items: { $ref: "#/components/schemas/ProductCard" }
+          required: [details, ingredients, variants, reviews, relatedProducts]
+    ProductListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ProductCard" }
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+      required: [items, page, pageSize, total]
+    Banner:
+      type: object
+      properties:
+        id: { type: integer }
+        eyebrow: { type: string }
+        title: { type: string }
+        subtitle: { type: string }
+        imageUrl: { type: string }
+        ctaLabel: { type: string }
+        ctaHref: { type: string }
+        active: { type: boolean }
+      required: [id, eyebrow, title, subtitle, imageUrl, ctaLabel, ctaHref, active]
+    Testimonial:
+      type: object
+      properties:
+        id: { type: integer }
+        customerName: { type: string }
+        city: { type: string }
+        quote: { type: string }
+        rating: { type: integer }
+      required: [id, customerName, city, quote, rating]
+    HomeResponse:
+      type: object
+      properties:
+        categories:
+          type: array
+          items: { $ref: "#/components/schemas/Category" }
+        banners:
+          type: array
+          items: { $ref: "#/components/schemas/Banner" }
+        newArrivals:
+          type: array
+          items: { $ref: "#/components/schemas/ProductCard" }
+        bestSellers:
+          type: array
+          items: { $ref: "#/components/schemas/ProductCard" }
+        trending:
+          type: array
+          items: { $ref: "#/components/schemas/ProductCard" }
+        testimonials:
+          type: array
+          items: { $ref: "#/components/schemas/Testimonial" }
+      required: [categories, banners, newArrivals, bestSellers, trending, testimonials]
+    NewsletterInput:
+      type: object
+      properties:
+        email: { type: string, format: email }
+      required: [email]
+    CheckoutLineInput:
+      type: object
+      properties:
+        productId: { type: integer }
+        variantId: { type: ["integer", "null"] }
+        quantity: { type: integer, minimum: 1, maximum: 20 }
+      required: [productId, variantId, quantity]
+    CheckoutQuoteInput:
+      type: object
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/CheckoutLineInput" }
+        region: { type: string }
+        discountCode: { type: ["string", "null"] }
+      required: [items, region, discountCode]
+    CheckoutQuote:
+      type: object
+      properties:
+        currency: { type: string, enum: [GHS] }
+        subtotalGhs: { type: number }
+        discountGhs: { type: number }
+        deliveryFeeGhs: { type: number }
+        totalGhs: { type: number }
+        paymentReady: { type: boolean }
+        note: { type: ["string", "null"] }
+      required: [currency, subtotalGhs, discountGhs, deliveryFeeGhs, totalGhs, paymentReady, note]
+    CheckoutStatus:
+      type: object
+      properties:
+        onlinePaymentsEnabled: { type: boolean }
+        provider: { type: ["string", "null"] }
+        message: { type: string }
+      required: [onlinePaymentsEnabled, provider, message]
+    CheckoutAddress:
+      type: object
+      properties:
+        firstName: { type: string, minLength: 1 }
+        lastName: { type: string, minLength: 1 }
+        email: { type: string, format: email }
+        phone: { type: string, pattern: "^\\+233[0-9]{9}$" }
+        region: { type: string }
+        city: { type: string }
+        streetAddress: { type: string }
+        landmark: { type: ["string", "null"] }
+      required: [firstName, lastName, email, phone, region, city, streetAddress, landmark]
+    CheckoutInput:
+      type: object
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/CheckoutLineInput" }
+        delivery:
+          $ref: "#/components/schemas/CheckoutAddress"
+        discountCode: { type: ["string", "null"] }
+        paymentMethod: { type: string, enum: [mobile_money, card] }
+      required: [items, delivery, discountCode, paymentMethod]
+    CheckoutUnavailable:
+      type: object
+      properties:
+        error: { type: string }
+        paymentEnabled: { type: boolean, enum: [false] }
+      required: [error, paymentEnabled]
+    OrderSummary:
+      type: object
+      properties:
+        id: { type: integer }
+        orderNumber: { type: string }
+        customerName: { type: string }
+        phone: { type: string }
+        region: { type: string }
+        city: { type: string }
+        totalGhs: { type: number }
+        paymentStatus: { type: string, enum: [pending, paid, failed, refunded] }
+        status: { type: string, enum: [pending, processing, shipped, delivered, cancelled] }
+        createdAt: { type: string, format: date-time }
+      required: [id, orderNumber, customerName, phone, region, city, totalGhs, paymentStatus, status, createdAt]
+    OrderTracking:
+      type: object
+      properties:
+        orderNumber: { type: string }
+        status: { type: string }
+        paymentStatus: { type: string }
+        updatedAt: { type: string, format: date-time }
+      required: [orderNumber, status, paymentStatus, updatedAt]
+    CustomerProfile:
+      type: object
+      properties:
+        id: { type: integer }
+        clerkUserId: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        phone: { type: ["string", "null"] }
+        ordersCount: { type: integer }
+        totalSpentGhs: { type: number }
+        createdAt: { type: string, format: date-time }
+      required: [id, clerkUserId, name, email, phone, ordersCount, totalSpentGhs, createdAt]
+    WishlistInput:
+      type: object
+      properties:
+        productSlug: { type: string }
+      required: [productSlug]
+    ReviewInput:
+      type: object
+      properties:
+        productId: { type: integer }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        body: { type: string, minLength: 8, maxLength: 1200 }
+      required: [productId, rating, body]
+    AdminSummary:
+      type: object
+      properties:
+        revenueGhs: { type: number }
+        orderCount: { type: integer }
+        pendingOrders: { type: integer }
+        productCount: { type: integer }
+        lowStockCount: { type: integer }
+        customerCount: { type: integer }
+        recentOrders:
+          type: array
+          items: { $ref: "#/components/schemas/OrderSummary" }
+      required: [revenueGhs, orderCount, pendingOrders, productCount, lowStockCount, customerCount, recentOrders]
+    ProductInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 2 }
+        slug: { type: string, minLength: 2 }
+        categoryId: { type: integer }
+        description: { type: string }
+        details: { type: string }
+        priceGhs: { type: number, minimum: 0 }
+        compareAtPriceGhs: { type: ["number", "null"], minimum: 0 }
+        images:
+          type: array
+          minItems: 1
+          items: { type: string }
+        colors:
+          type: array
+          items: { type: string }
+        sizes:
+          type: array
+          items: { type: string }
+        stock: { type: integer, minimum: 0 }
+        badge:
+          type: ["string", "null"]
+          enum: [new, best-seller, sale, null]
+      required: [name, slug, categoryId, description, details, priceGhs, compareAtPriceGhs, images, colors, sizes, stock, badge]
+    ProductUpdate:
+      allOf:
+        - $ref: "#/components/schemas/ProductInput"
+    CategoryInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 2 }
+        slug: { type: string, minLength: 2 }
+        description: { type: ["string", "null"] }
+        imageUrl: { type: ["string", "null"] }
+      required: [name, slug, description, imageUrl]
+    DeliveryZone:
+      type: object
+      properties:
+        id: { type: integer }
+        region: { type: string }
+        feeGhs: { type: number }
+        active: { type: boolean }
+      required: [id, region, feeGhs, active]
+    DeliveryZoneInput:
+      type: object
+      properties:
+        region: { type: string, minLength: 2 }
+        feeGhs: { type: number, minimum: 0 }
+        active: { type: boolean }
+      required: [region, feeGhs, active]
+    DeliveryZoneUpdate:
+      allOf:
+        - $ref: "#/components/schemas/DeliveryZoneInput"
+    OrderStatusInput:
+      type: object
+      properties:
+        status: { type: string, enum: [processing, shipped, delivered, cancelled] }
+      required: [status]
+    DiscountCode:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        kind: { type: string, enum: [percent, fixed] }
+        value: { type: number }
+        active: { type: boolean }
+        startsAt: { type: ["string", "null"], format: date-time }
+        endsAt: { type: ["string", "null"], format: date-time }
+      required: [id, code, kind, value, active, startsAt, endsAt]
+    DiscountInput:
+      type: object
+      properties:
+        code: { type: string, minLength: 3 }
+        kind: { type: string, enum: [percent, fixed] }
+        value: { type: number, minimum: 0.01 }
+        active: { type: boolean }
+        startsAt: { type: ["string", "null"], format: date-time }
+        endsAt: { type: ["string", "null"], format: date-time }
+      required: [code, kind, value, active, startsAt, endsAt]
+    DiscountUpdate:
+      allOf:
+        - $ref: "#/components/schemas/DiscountInput"
+    BannerInput:
+      type: object
+      properties:
+        eyebrow: { type: string }
+        title: { type: string }
+        subtitle: { type: string }
+        imageUrl: { type: string }
+        ctaLabel: { type: string }
+        ctaHref: { type: string }
+        active: { type: boolean }
+      required: [eyebrow, title, subtitle, imageUrl, ctaLabel, ctaHref, active]
+    BannerUpdate:
+      allOf:
+        - $ref: "#/components/schemas/BannerInput"
+    ReviewStatusInput:
+      type: object
+      properties:
+        status: { type: string, enum: [approved, hidden] }
+      required: [status]
+    UploadUrlRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        size: { type: integer, minimum: 1 }
+        contentType: { type: string, minLength: 1 }
+      required: [name, size, contentType]
+    UploadUrlResponse:
+      type: object
+      properties:
+        uploadURL: { type: string, format: uri }
+        objectPath: { type: string }
+        metadata:
+          $ref: "#/components/schemas/UploadUrlRequest"
+      required: [uploadURL, objectPath, metadata]
