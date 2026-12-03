@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Lumé Beauty & Fashion"
+description = "A premium Ghana-ready beauty and fashion storefront for wigs, hair, clothing, cosmetics, accessories, and lifestyle products, with shopping, cart, account, order, and admin experiences."
+version = "1.0.0"
+id = "artifacts/luxe-beauty-commerce"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19760
+
+[services.development]
+run = "pnpm --filter @workspace/luxe-beauty-commerce run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/luxe-beauty-commerce", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/luxe-beauty-commerce/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19760"
+BASE_PATH = "/"
