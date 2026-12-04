@@ -10,15 +10,16 @@ import {
   SlidersHorizontal, Sparkles, Star, Truck, X,
 } from 'lucide-react';
 import type {
-  CategoryInput, CheckoutAddress, CheckoutLineInput, CheckoutQuoteInput, DeliveryZoneInput,
-  DiscountInput, ProductCard, ProductInput, ReviewInput,
+  Category, CategoryInput, CheckoutAddress, CheckoutLineInput, CheckoutQuoteInput, DeliveryZoneInput,
+  DiscountInput, ProductCard, ProductDetail, ProductInput, ReviewInput,
 } from '@workspace/api-client-react';
 import {
   getGetAdminSummaryQueryKey, getListAdminBannersQueryKey, getListAdminCustomersQueryKey,
   getListAdminDeliveryZonesQueryKey,
   getListAdminDiscountsQueryKey, getListAdminOrdersQueryKey, getListAdminProductsQueryKey,
   getListAdminReviewsQueryKey, getListAccountOrdersQueryKey, getListCategoriesQueryKey,
-  getListProductsQueryKey, getListWishlistQueryKey, useAddWishlistItem, useCreateAdminBanner,
+  getGetHomeQueryKey, getGetProductQueryKey, getListProductsQueryKey, getListWishlistQueryKey,
+  useAddWishlistItem, useCreateAdminBanner,
   useCreateAdminCategory, useCreateAdminDiscount, useCreateAdminProduct, useCreateReview,
   useDeleteAdminBanner, useDeleteAdminDiscount, useDeleteAdminProduct, useGetAccount,
   useGetAdminSummary, useGetCheckoutQuote, useGetCheckoutStatus, useGetHome, useGetProduct,
@@ -31,9 +32,11 @@ import {
   useUpdateAdminDiscount, useUpdateAdminOrderStatus, useUpdateAdminProduct,
   useUpdateAdminReviewStatus,
 } from '@workspace/api-client-react';
+import { categoryImageFor, showcaseCards, showcaseCategories, showcaseHome, showcaseProducts } from './catalog';
 
 const queryClient = new QueryClient();
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
+const showcaseMode = import.meta.env.VITE_SHOWCASE_MODE !== 'false';
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const clerkAppearance = {
@@ -93,10 +96,56 @@ const fallbackImages: Record<string, string> = {
   dress: '/lume-fashion-editorial.jpg', fashion: '/lume-fashion-editorial.jpg',
 };
 const productImage = (p: ProductCard) => p.images?.[0] || fallbackImages[p.categorySlug] || '/lume-editorial-hero.jpg';
-const collections = [
-  ['Hair & Wigs', 'hair'], ['Dresses', 'dresses'], ['Clothing', 'clothing'], ['Makeup', 'makeup'],
-  ['Skincare', 'skincare'], ['Handbags', 'handbags'], ['Shoes', 'shoes'], ['Jewellery & more', 'jewelry'],
-];
+
+const readCart = (): CheckoutLineInput[] => {
+  try {
+    const value = JSON.parse(localStorage.getItem('lume-cart') || '[]');
+    return Array.isArray(value) ? value.filter((line) => Number.isInteger(line.productId) && Number.isInteger(line.quantity) && line.quantity > 0) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeCart = (lines: CheckoutLineInput[]) => {
+  localStorage.setItem('lume-cart', JSON.stringify(lines));
+  window.dispatchEvent(new Event('lume-cart-updated'));
+};
+
+const readWishlist = (): string[] => {
+  try {
+    const value = JSON.parse(localStorage.getItem('lume-wishlist') || '[]');
+    return Array.isArray(value) ? value.filter((slug): slug is string => typeof slug === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeWishlist = (slugs: string[]) => {
+  localStorage.setItem('lume-wishlist', JSON.stringify(slugs));
+  window.dispatchEvent(new Event('lume-wishlist-updated'));
+};
+
+function useLocalWishlist() {
+  const [slugs, setSlugs] = useState<string[]>(readWishlist);
+  useEffect(() => {
+    const refresh = () => setSlugs(readWishlist());
+    window.addEventListener('storage', refresh);
+    window.addEventListener('lume-wishlist-updated', refresh);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('lume-wishlist-updated', refresh);
+    };
+  }, []);
+  return { slugs, toggle: (slug: string) => writeWishlist(slugs.includes(slug) ? slugs.filter((item) => item !== slug) : [...slugs, slug]) };
+}
+
+function addCartLine(productId: number, variantId: number | null, quantity = 1) {
+  const lines = readCart();
+  const existing = lines.find((line) => line.productId === productId && line.variantId === variantId);
+  if (existing) existing.quantity = Math.min(20, existing.quantity + quantity);
+  else lines.push({ productId, variantId, quantity: Math.min(20, quantity) });
+  writeCart(lines);
+}
 
 function Brand() {
   return <Link href="/" className="brand-link" aria-label="Lumé home" data-testid="link-brand"><span className="brand-word">lumé</span><span className="brand-sub">BEAUTY & FASHION</span></Link>;
@@ -106,34 +155,70 @@ function Header() {
   const { isSignedIn, user } = useUser();
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [cartCount, setCartCount] = useState(0);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [cartLines, setCartLines] = useState<CheckoutLineInput[]>(readCart);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [, setLocation] = useLocation();
+  const cartCount = cartLines.reduce((count, line) => count + line.quantity, 0);
   useEffect(() => {
-    const update = () => setCartCount(JSON.parse(localStorage.getItem('lume-cart') || '[]').reduce((n: number, line: CheckoutLineInput) => n + line.quantity, 0));
+    const update = () => setCartLines(readCart());
     update();
     window.addEventListener('storage', update);
     window.addEventListener('lume-cart-updated', update);
     return () => { window.removeEventListener('storage', update); window.removeEventListener('lume-cart-updated', update); };
   }, []);
+  const suggestions = searchTerm.trim()
+    ? showcaseCards.filter((item) => `${item.name} ${item.categoryName} ${item.description}`.toLowerCase().includes(searchTerm.toLowerCase())).slice(0, 4)
+    : [];
   return <>
-    <div className="announcement"><span>Accra, with love</span><span className="announcement-dot" /><span>Complimentary delivery on orders over GH₵ 1,000</span><Link href="/shop" data-testid="link-discover">Discover the edit <ArrowRight size={12} /></Link></div>
+    <div className="announcement"><span>Accra, with love</span><span className="announcement-dot" /><span>Beauty and style, thoughtfully chosen</span><Link href="/shop" data-testid="link-discover">Discover the edit <ArrowRight size={12} /></Link></div>
     <header className="site-header">
       <div className="header-main shell">
         <button className="icon-button mobile-only" aria-label="Open navigation" data-testid="button-menu" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
         <nav className={`header-nav ${menuOpen ? 'nav-open' : ''}`} aria-label="Main navigation">
-          <Link href="/shop" data-testid="link-shop">Shop</Link><Link href="/shop?category=hair" data-testid="link-hair">Hair & Wigs</Link><Link href="/about" data-testid="link-about">Our story</Link>
+          <div className="nav-mega">
+            <Link href="/shop" data-testid="link-shop">Shop <ChevronDown size={12} /></Link>
+            <div className="mega-menu">
+              <div className="mega-links">{showcaseCategories.map((category) => <Link key={category.id} href={`/shop?category=${category.slug}`} onClick={() => setMenuOpen(false)}>{category.name}<ArrowUpRight size={12} /></Link>)}</div>
+              <Link href="/about" className="mega-feature" onClick={() => setMenuOpen(false)}><img src="/images/lume-fashion.jpg" alt="" /><span><small>THE LUMÉ POINT OF VIEW</small><b>Beauty, with a little more soul.</b><i>Meet Lumé <ArrowRight size={13} /></i></span></Link>
+            </div>
+          </div>
+          <Link href="/shop?category=makeup" onClick={() => setMenuOpen(false)} data-testid="link-beauty">Beauty</Link>
+          <Link href="/shop?category=hair" onClick={() => setMenuOpen(false)} data-testid="link-hair">Hair & Wigs</Link>
+          <Link href="/shop?category=dresses" onClick={() => setMenuOpen(false)} data-testid="link-fashion">Fashion</Link>
+          <Link href="/shop?category=handbags" onClick={() => setMenuOpen(false)} data-testid="link-accessories">Accessories</Link>
+          <Link href="/about" onClick={() => setMenuOpen(false)} data-testid="link-about">Our story</Link>
         </nav>
         <Brand />
         <div className="header-actions">
           <button className="icon-button" aria-label="Search products" onClick={() => setSearchOpen(!searchOpen)} data-testid="button-search"><Search size={19} /></button>
           {isSignedIn ? <Link className="icon-button user-mini" href="/account" aria-label={`Account for ${user?.firstName || 'you'}`} data-testid="link-account"><CircleUserRound size={19} /></Link> : <Link className="icon-button" href="/sign-in" aria-label="Sign in" data-testid="link-sign-in"><CircleUserRound size={19} /></Link>}
-          <Link className="icon-button bag-button" href="/checkout" aria-label={`Shopping bag, ${cartCount} items`} data-testid="link-cart"><ShoppingBag size={19} /><span>{cartCount}</span></Link>
+          <Link className="icon-button" href="/wishlist" aria-label="Your wishlist" data-testid="link-header-wishlist"><Heart size={18} /></Link>
+          <button className="icon-button bag-button" onClick={() => setCartOpen(true)} aria-label={`Shopping bag, ${cartCount} items`} data-testid="button-open-cart"><ShoppingBag size={19} /><span>{cartCount}</span></button>
         </div>
       </div>
-      {searchOpen && <form className="header-search shell" onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); window.location.href = `/shop?query=${encodeURIComponent(String(data.get('q') || ''))}`; }}><Search size={16} /><input name="q" placeholder="Search the collection" aria-label="Search the collection" data-testid="input-header-search" autoFocus /><button type="button" onClick={() => setSearchOpen(false)} aria-label="Close search" data-testid="button-close-search"><X size={16} /></button></form>}
+      {searchOpen && <div className="search-panel shell"><form className="header-search" onSubmit={(e) => { e.preventDefault(); setSearchOpen(false); setLocation(`/shop?query=${encodeURIComponent(searchTerm.trim())}`); }}><Search size={16} /><input name="q" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="Search the collection" aria-label="Search the collection" data-testid="input-header-search" autoFocus /><button type="button" onClick={() => { setSearchTerm(''); setSearchOpen(false); }} aria-label="Close search" data-testid="button-close-search"><X size={16} /></button></form>
+        {suggestions.length > 0 && <div className="search-suggestions" role="listbox" aria-label="Search suggestions">{suggestions.map((item) => <Link key={item.id} href={`/product/${item.slug}`} onClick={() => setSearchOpen(false)} data-testid={`link-search-suggestion-${item.id}`}><img src={productImage(item)} alt="" /><span><small>{item.categoryName}</small><b>{item.name}</b></span><span>{money(item.priceGhs)}</span></Link>)}<button onClick={() => { setSearchOpen(false); setLocation(`/shop?query=${encodeURIComponent(searchTerm.trim())}`); }} data-testid="button-view-search-results">View all results <ArrowRight size={13} /></button></div>}
+        {searchTerm && !suggestions.length && <div className="search-suggestions search-no-results">No pieces match yet. Try hair, dresses, or skincare.</div>}
+      </div>}
     </header>
+    <div className="preview-banner" role="note" data-testid="status-store-preview"><span>Store preview</span><i /> Sample catalogue · checkout and orders are not live</div>
+    {cartOpen && <CartDrawer lines={cartLines} onClose={() => setCartOpen(false)} />}
   </>;
 }
 
+function CartDrawer({ lines, onClose }: { lines: CheckoutLineInput[]; onClose: () => void }) {
+  const items = lines.map((line) => ({ line, product: showcaseCards.find((item) => item.id === line.productId) })).filter((item) => item.product);
+  const subtotal = items.reduce((sum, item) => sum + (item.product?.priceGhs || 0) * item.line.quantity, 0);
+  const setQuantity = (line: CheckoutLineInput, quantity: number) =>
+    writeCart(lines.map((item) => item.productId === line.productId && item.variantId === line.variantId ? { ...item, quantity } : item).filter((item) => item.quantity > 0));
+  return <div className="drawer-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} role="presentation">
+    <aside className="cart-drawer" role="dialog" aria-modal="true" aria-label="Your shopping bag">
+      <div className="drawer-heading"><div><span className="eyebrow">Your Lumé</span><h2 className="serif">Your bag <i>({lines.reduce((count, line) => count + line.quantity, 0)})</i></h2></div><button className="icon-button" aria-label="Close shopping bag" onClick={onClose} data-testid="button-close-cart"><X size={18} /></button></div>
+      {items.length ? <><div className="drawer-lines">{items.map(({ line, product }) => product && <article className="drawer-line" key={`${line.productId}-${line.variantId}`}><Link href={`/product/${product.slug}`} onClick={onClose}><img src={productImage(product)} alt={product.name} /></Link><div className="drawer-line-copy"><span className="product-category">{product.categoryName}</span><Link href={`/product/${product.slug}`} onClick={onClose}>{product.name}</Link><b>{money(product.priceGhs)}</b><div className="qty-control"><button onClick={() => setQuantity(line, line.quantity - 1)} aria-label={`Remove one ${product.name}`} data-testid={`button-drawer-minus-${product.id}`}>−</button><span>{line.quantity}</span><button onClick={() => setQuantity(line, line.quantity + 1)} aria-label={`Add one ${product.name}`} data-testid={`button-drawer-plus-${product.id}`}>+</button></div></div><button className="remove-line" aria-label={`Remove ${product.name} from bag`} onClick={() => setQuantity(line, 0)} data-testid={`button-drawer-remove-${product.id}`}><X size={14} /></button></article>)}</div><div className="drawer-footer"><div className="drawer-subtotal"><span>Preview subtotal</span><b>{money(subtotal)}</b></div><p>Sample catalogue pricing. No order or payment is created.</p><Link className="button-dark" href="/checkout" onClick={onClose} data-testid="link-drawer-checkout">Continue to checkout <ArrowRight size={15} /></Link></div></> : <div className="empty-page small drawer-empty"><ShoppingBag size={25} /><h3 className="serif">Your bag is waiting.</h3><p>Begin with something that feels like you.</p><Link className="button-dark" href="/shop" onClick={onClose} data-testid="link-drawer-shop">Explore the collection <ArrowRight size={15} /></Link></div>}
+    </aside>
+  </div>;
+}
 function Footer() {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
@@ -160,21 +245,40 @@ function SectionTitle({ eyebrow, title, detail, href = '/shop', linkText = 'View
 }
 
 function ProductCardView({ product, index = 0 }: { product: ProductCard; index?: number }) {
-  const add = useAddWishlistItem();
-  const remove = useRemoveWishlistItem();
-  const wishlist = useListWishlist();
-  const saved = wishlist.data?.some((item) => item.id === product.id) ?? false;
-  const query = useQueryClient();
-  const toggle = () => {
-    if (saved) remove.mutate({ productSlug: product.slug }, { onSuccess: () => query.invalidateQueries({ queryKey: getListWishlistQueryKey() }) });
-    else add.mutate({ data: { productSlug: product.slug } }, { onSuccess: () => query.invalidateQueries({ queryKey: getListWishlistQueryKey() }) });
+  const { slugs, toggle } = useLocalWishlist();
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const saved = slugs.includes(product.slug);
+  const detail = showcaseProducts.find((item) => item.slug === product.slug);
+  const firstVariantId = detail?.variants[0]?.id ?? null;
+  const addToBag = () => {
+    addCartLine(product.id, firstVariantId);
+    setNotice('Added to your bag');
   };
-  return <article className="product-card" data-testid={`card-product-${product.id}`} style={{ animationDelay: `${Math.min(index * 70, 350)}ms` }}>
-    <Link href={`/product/${product.slug}`} className="product-image image-zoom" data-testid={`link-product-${product.id}`}><img src={productImage(product)} alt={product.name} loading="lazy" data-testid={`img-product-${product.id}`} />{product.badge && <span className="product-badge">{product.badge.replace('-', ' ')}</span>}<span className="product-quick">Discover <ArrowUpRight size={14} /></span></Link>
-    <button className={`wishlist-heart ${saved ? 'is-saved' : ''}`} aria-label={saved ? 'Remove from wishlist' : 'Add to wishlist'} onClick={toggle} disabled={add.isPending || remove.isPending} data-testid={`button-wishlist-${product.id}`}><Heart size={17} fill={saved ? 'currentColor' : 'none'} /></button>
-    <div className="product-meta"><div><span className="product-category">{product.categoryName}</span><Link href={`/product/${product.slug}`} className="product-name" data-testid={`text-product-name-${product.id}`}>{product.name}</Link></div><span className="product-price">{money(product.priceGhs)}</span></div>
-    <div className="product-rating"><Star size={12} fill="currentColor" /> {product.rating.toFixed(1)} <span>({product.reviewCount})</span></div>
-  </article>;
+  return <>
+    <article className="product-card" data-testid={`card-product-${product.id}`} style={{ animationDelay: `${Math.min(index * 70, 350)}ms` }}>
+      <div className="product-media">
+        <Link href={`/product/${product.slug}`} className="product-image image-zoom" data-testid={`link-product-${product.id}`}>
+          <img className="image-primary" src={productImage(product)} alt={product.name} loading="lazy" data-testid={`img-product-${product.id}`} />
+          {product.images?.[1] && <img className="image-secondary" src={product.images[1]} alt="" loading="lazy" />}
+          {product.badge && <span className={`product-badge badge-${product.badge}`}>{product.badge.replace('-', ' ')}</span>}
+        </Link>
+        <button className={`wishlist-heart ${saved ? 'is-saved' : ''}`} aria-label={saved ? 'Remove from wishlist' : 'Add to wishlist'} onClick={() => toggle(product.slug)} data-testid={`button-wishlist-${product.id}`}><Heart size={17} fill={saved ? 'currentColor' : 'none'} /></button>
+        <button className="product-quick" onClick={() => setQuickOpen(true)} data-testid={`button-quick-view-${product.id}`}>Quick view <ArrowUpRight size={14} /></button>
+      </div>
+      <div className="product-meta"><div><span className="product-category">{product.categoryName}</span><Link href={`/product/${product.slug}`} className="product-name" data-testid={`text-product-name-${product.id}`}>{product.name}</Link></div><span className="product-price">{product.compareAtPriceGhs && <del>{money(product.compareAtPriceGhs)}</del>}{money(product.priceGhs)}</span></div>
+      <div className="product-swatches" aria-label={`Available options for ${product.name}`}>{product.colors.slice(0, 4).map((color, colorIndex) => <span key={color} className={`swatch swatch-${colorIndex + 1}`} title={color} />)}{product.sizes.length > 0 && <span className="product-size-note">{product.sizes.length === 1 ? product.sizes[0] : `${product.sizes.length} options`}</span>}</div>
+      {product.reviewCount > 0 ? <div className="product-rating"><Star size={12} fill="currentColor" /> {product.rating.toFixed(1)} <span>({product.reviewCount})</span></div> : <div className="product-rating no-reviews">A new piece in the edit</div>}
+      {notice && <span className="product-added" role="status" data-testid={`status-added-${product.id}`}>{notice}</span>}
+    </article>
+    {quickOpen && detail && <div className="quick-view-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setQuickOpen(false); }}>
+      <section className="quick-view" role="dialog" aria-modal="true" aria-label={`Quick view: ${product.name}`}>
+        <button className="quick-close icon-button" aria-label="Close quick view" onClick={() => setQuickOpen(false)} data-testid="button-close-quick-view"><X size={19} /></button>
+        <img src={productImage(product)} alt={product.name} />
+        <div className="quick-view-copy"><span className="eyebrow">{product.categoryName}</span><h2 className="serif">{product.name}</h2><p className="quick-price">{money(product.priceGhs)} {product.compareAtPriceGhs && <del>{money(product.compareAtPriceGhs)}</del>}</p><p>{product.description}</p><div className="quick-options">{[...product.colors, ...product.sizes].slice(0, 5).map((option) => <span key={option}>{option}</span>)}</div><button className="button-dark" onClick={() => { addToBag(); setQuickOpen(false); }} data-testid={`button-quick-add-${product.id}`}>Add to bag <ShoppingBag size={15} /></button><Link href={`/product/${product.slug}`} onClick={() => setQuickOpen(false)} className="text-link" data-testid={`link-quick-detail-${product.id}`}>View full details <ArrowRight size={14} /></Link></div>
+      </section>
+    </div>}
+  </>;
 }
 
 function ProductRow({ items, loading, error, empty = 'We are preparing this edit.' }: { items?: ProductCard[]; loading?: boolean; error?: unknown; empty?: string }) {
@@ -185,28 +289,45 @@ function ProductRow({ items, loading, error, empty = 'We are preparing this edit
 }
 
 function HomePage() {
-  const home = useGetHome();
-  const categories = useListCategories();
-  const arrivals = home.data?.newArrivals;
-  const bestSellers = home.data?.bestSellers;
-  const trending = home.data?.trending;
-  const banner = home.data?.banners?.find((b) => b.active);
-  const categoryImages = ['/lume-hair-editorial.jpg', '/lume-fashion-editorial.jpg', '/lume-editorial-hero.jpg', '/lume-fashion-editorial.jpg', '/lume-hair-editorial.jpg', '/lume-editorial-hero.jpg', '/lume-fashion-editorial.jpg', '/lume-hair-editorial.jpg'];
+  const home = useGetHome({ query: { enabled: !showcaseMode, queryKey: getGetHomeQueryKey() } });
+  const categories = useListCategories({ query: { enabled: !showcaseMode, queryKey: getListCategoriesQueryKey() } });
+  const homeContent = showcaseMode ? showcaseHome : home.data;
+  const categoryContent = showcaseMode ? showcaseCategories : categories.data;
+  const arrivals = homeContent?.newArrivals;
+  const bestSellers = homeContent?.bestSellers;
+  const trending = homeContent?.trending;
+  const banner = homeContent?.banners?.find((b) => b.active);
   const [recent] = useState<ProductCard[]>(() => { try { return JSON.parse(localStorage.getItem('lume-recent') || '[]') as ProductCard[]; } catch { return []; } });
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  useEffect(() => {
+    const targets = document.querySelectorAll<HTMLElement>('[data-scroll-reveal]');
+    if (!('IntersectionObserver' in window)) {
+      targets.forEach((target) => target.dataset.visible = 'true');
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        (entry.target as HTMLElement).dataset.visible = 'true';
+        observer.unobserve(entry.target);
+      }
+    }), { threshold: 0.12, rootMargin: '0px 0px -30px 0px' });
+    targets.forEach((target) => observer.observe(target));
+    return () => observer.disconnect();
+  }, []);
   return <div id="top">
     <section className="hero shell">
       <div className="hero-copy"><span className="eyebrow reveal">A considered edit · Accra, Ghana</span><h1 className="serif reveal-delay">For the art<br />of <i>becoming.</i></h1><p className="hero-description reveal-late">{banner?.subtitle || 'Beauty, fashion and the small details that make a woman feel entirely herself.'}</p><div className="hero-links reveal-late"><Link className="button-dark" href={banner?.ctaHref || '/shop'} data-testid="button-hero-shop">{banner?.ctaLabel || 'Explore the collection'}<ArrowRight size={15} /></Link><Link className="text-link" href="/about" data-testid="button-hero-story">Our point of view <ArrowUpRight size={14} /></Link></div><div className="hero-note"><span className="gold-line" /> Thoughtfully chosen. Beautifully yours.</div></div>
-      <div className="hero-art"><div className="hero-halo" /><div className="hero-image image-zoom"><img src={banner?.imageUrl || '/lume-editorial-hero.jpg'} alt="Lumé editorial portrait from Accra" fetchPriority="high" /></div><div className="hero-stamp float-slow"><span>THE LUMÉ</span><b>EDIT</b><i>EST. IN ACCRA</i></div><div className="hero-caption"><span className="eyebrow">{banner?.eyebrow || 'The Lumé woman'}</span><span>01 / 04</span></div></div>
+      <div className="hero-art" onPointerMove={(event) => { if (event.pointerType !== 'mouse') return; const bounds = event.currentTarget.getBoundingClientRect(); setTilt({ x: ((event.clientY - bounds.top) / bounds.height - 0.5) * -3, y: ((event.clientX - bounds.left) / bounds.width - 0.5) * 4 }); }} onPointerLeave={() => setTilt({ x: 0, y: 0 })}><div className="hero-halo" /><div className="hero-image image-zoom" style={{ transform: `perspective(1100px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)` }}><img src={banner?.imageUrl || '/lume-editorial-hero.jpg'} alt="Lumé editorial portrait from Accra" fetchPriority="high" /></div><div className="hero-float-product hero-float-left"><img src="/images/lume-skincare.jpg" alt="" /><span>THE SKIN EDIT</span></div><div className="hero-float-product hero-float-right"><img src="/images/lume-fragrance.jpg" alt="" /><span>AFTER HOURS</span></div><div className="hero-stamp float-slow"><span>THE LUMÉ</span><b>EDIT</b><i>EST. IN ACCRA</i></div><div className="hero-caption"><span className="eyebrow">{banner?.eyebrow || 'The Lumé woman'}</span><span>01 / 04</span></div></div>
     </section>
-    <div className="promise-strip"><span><Truck size={16} /> Ghana-wide delivery</span><i /><span><Sparkles size={16} /> Curated, never crowded</span><i /><span><Heart size={16} /> A little joy, every day</span></div>
-    <section className="shell collection-section"><SectionTitle eyebrow="Find your feeling" title="The collections" detail="A beautiful place to begin." /><div className="collection-grid">{(categories.data?.length ? categories.data.slice(0, 8) : []).map((cat, i) => <Link href={`/shop?category=${cat.slug}`} className={`collection-tile tile-${i + 1}`} key={cat.id} data-testid={`card-category-${cat.id}`}><img src={cat.imageUrl || categoryImages[i]} alt="" loading="lazy" /><div className="collection-overlay" /><div className="collection-label"><span className="eyebrow">0{i + 1} / {String(cat.productCount).padStart(2, '0')} PIECES</span><h3 className="serif">{cat.name}</h3><span className="collection-arrow"><ArrowUpRight size={17} /></span></div></Link>)}</div>{categories.isLoading && <div className="empty-inline"><span className="skeleton-line" />Finding your collections…</div>}{categories.isError && <div className="notice" data-testid="status-categories-error">Collections could not load. <button onClick={() => categories.refetch()} data-testid="button-retry-categories">Try again</button></div>}</section>
+    <div className="promise-strip"><span><Truck size={16} /> Made in Ghana, for everywhere</span><i /><span><Sparkles size={16} /> Curated, never crowded</span><i /><span><Heart size={16} /> A little joy, every day</span></div>
+    <section className="shell collection-section" data-scroll-reveal><SectionTitle eyebrow="Find your feeling" title="The collections" detail="A beautiful place to begin." /><div className="collection-grid">{(categoryContent || []).slice(0, 8).map((cat, i) => <Link href={`/shop?category=${cat.slug}`} className={`collection-tile tile-${i + 1}`} key={cat.id} data-testid={`card-category-${cat.id}`}><img src={cat.imageUrl || categoryImageFor(cat.slug)} alt={`${cat.name} collection`} loading="lazy" /><div className="collection-overlay" /><div className="collection-label"><span className="eyebrow">0{i + 1} / {String(cat.productCount).padStart(2, '0')} PIECES</span><h3 className="serif">{cat.name}</h3><span className="collection-arrow"><ArrowUpRight size={17} /></span></div></Link>)}</div>{!showcaseMode && categories.isLoading && <div className="empty-inline"><span className="skeleton-line" />Finding your collections…</div>}{!showcaseMode && categories.isError && <div className="notice" data-testid="status-categories-error">Collections could not load. <button onClick={() => categories.refetch()} data-testid="button-retry-categories">Try again</button></div>}</section>
     <section className="editorial-band"><div className="editorial-image"><img src="/lume-hair-editorial.jpg" alt="Lumé hair and beauty still life" loading="lazy" /></div><div className="editorial-copy"><span className="eyebrow">The Lumé hair edit</span><h2 className="serif">Your crown.<br /><i>Your terms.</i></h2><p>Beautiful hair should feel like yours from the very first wear. Explore our hand-selected collection of human hair and wigs, chosen for their natural movement and lasting quality.</p><Link href="/shop?category=hair" className="text-link" data-testid="link-editorial-hair">Discover hair & wigs <ArrowRight size={15} /></Link><span className="editorial-index">A GOOD HAIR DAY, EVERY DAY · 01</span></div></section>
-    <section className="shell product-section"><SectionTitle eyebrow="Just arrived" title="New, and already lovely" detail="The latest pieces to find their way to Lumé." linkText="Shop new arrivals" href="/shop?sort=newest" /><ProductRow items={arrivals} loading={home.isLoading} error={home.error} /></section>
-    <section className="best-seller-section"><div className="shell"><SectionTitle eyebrow="Most loved" title="The ones you come back to" detail="A few good things, chosen again and again." /><ProductRow items={bestSellers} loading={home.isLoading} error={home.error} /></div></section>
-    <section className="trend-section shell"><div className="trend-copy"><span className="eyebrow">A little ahead of the moment</span><h2 className="serif">In good<br /><i>company.</i></h2><p>Discover the pieces our community is reaching for now — and the feeling they leave behind.</p><Link className="text-link" href="/shop?sort=popular" data-testid="link-trending">See what’s trending <ArrowRight size={15} /></Link></div><div className="trend-products"><ProductRow items={trending?.slice(0, 2)} loading={home.isLoading} error={home.error} /></div></section>
+    <section className="shell product-section" data-scroll-reveal><SectionTitle eyebrow="Just arrived" title="New, and already lovely" detail="The latest pieces to find their way to Lumé." linkText="Explore new pieces" href="/shop?sort=newest" /><ProductRow items={arrivals} loading={!showcaseMode && home.isLoading} error={!showcaseMode ? home.error : undefined} /></section>
+    <section className="best-seller-section" data-scroll-reveal><div className="shell"><SectionTitle eyebrow="The Lumé edit" title="A few lovely things" detail="A thoughtful place to find your next favourite." /><ProductRow items={bestSellers} loading={!showcaseMode && home.isLoading} error={!showcaseMode ? home.error : undefined} /></div></section>
+    <section className="trend-section shell" data-scroll-reveal><div className="trend-copy"><span className="eyebrow">A little ahead of the moment</span><h2 className="serif">In good<br /><i>company.</i></h2><p>Discover the pieces our community is reaching for now — and the feeling they leave behind.</p><Link className="text-link" href="/shop?sort=popular" data-testid="link-trending">See what’s trending <ArrowRight size={15} /></Link></div><div className="trend-products"><ProductRow items={trending?.slice(0, 2)} loading={!showcaseMode && home.isLoading} error={!showcaseMode ? home.error : undefined} /></div></section>
     <section className="offer-band"><div className="offer-image"><img src="/lume-fashion-editorial.jpg" alt="Fashion in the Accra sun" loading="lazy" /></div><div className="offer-panel"><span className="eyebrow">The good things, for less</span><h2 className="serif">A softer kind<br />of <i>splurge.</i></h2><p>Find your next favourite in our considered selection of special offers.</p><Link href="/shop?sort=price_low" className="button-dark" data-testid="button-offers">Shop the offers <ArrowRight size={15} /></Link></div></section>
     <section className="lookbook shell"><div className="lookbook-heading"><span className="eyebrow">The Lumé lookbook · No. 01</span><h2 className="serif">A life, <i>well dressed.</i></h2><p>Inspired by the beautiful everyday. Made for wherever it takes you.</p></div><div className="lookbook-grid"><figure className="lookbook-large"><img src="/lume-fashion-editorial.jpg" alt="Lumé lookbook, a sunlit Accra afternoon" loading="lazy" /><figcaption><span>THE ACCRA AFTERNOON</span><Link href="/shop?category=dresses" data-testid="link-lookbook-dresses">Shop the look <ArrowUpRight size={14} /></Link></figcaption></figure><div className="lookbook-aside"><img src="/lume-editorial-hero.jpg" alt="A Lumé beauty look in warm light" loading="lazy" /><div><span className="eyebrow">From the journal</span><p>How to wear the things that feel like you.</p><Link href="/about" data-testid="link-journal">Read the story <ArrowRight size={14} /></Link></div></div></div></section>
-    <section className="testimonial-section"><div className="shell testimonial-content"><span className="eyebrow">Notes from our community</span><div className="quote-mark">“</div>{home.data?.testimonials?.length ? <><blockquote className="serif">“{home.data.testimonials[0].quote}”</blockquote><div className="quote-author"><span>{home.data.testimonials[0].customerName}</span><i />{home.data.testimonials[0].city}</div></> : <><blockquote className="serif">“The feeling of finding something that was made for you.”</blockquote><span className="quote-author">Lumé, in the words of our community</span></>}<div className="stars" aria-label="Five stars"><Star /><Star /><Star /><Star /><Star /></div></div></section>
+    <section className="testimonial-section"><div className="shell testimonial-content"><span className="eyebrow">{homeContent?.testimonials?.length ? 'Notes from our community' : 'A note from our studio'}</span><div className="quote-mark">“</div>{homeContent?.testimonials?.length ? <><blockquote className="serif">“{homeContent.testimonials[0].quote}”</blockquote><div className="quote-author"><span>{homeContent.testimonials[0].customerName}</span><i />{homeContent.testimonials[0].city}</div><div className="stars" aria-label={`${homeContent.testimonials[0].rating} stars`}>{Array.from({ length: homeContent.testimonials[0].rating }, (_, i) => <Star key={i} />)}</div></> : <><blockquote className="serif">“The best things are the ones that make you feel more like yourself.”</blockquote><span className="quote-author">Lumé, Accra</span></>}</div></section>
     <section className="social-section shell"><div className="social-heading"><div><span className="eyebrow">A little Lumé in real life</span><h2 className="serif">Seen on <i>you.</i></h2></div><a href="https://instagram.com" target="_blank" rel="noreferrer" className="text-link" data-testid="link-social-instagram"><Instagram size={15} /> @lume.beauty</a></div><div className="social-grid">{['/lume-editorial-hero.jpg', '/lume-fashion-editorial.jpg', '/lume-hair-editorial.jpg', '/lume-editorial-hero.jpg', '/lume-fashion-editorial.jpg'].map((img, i) => <a key={i} href="https://instagram.com" target="_blank" rel="noreferrer" aria-label={`Open Lumé community photo ${i + 1}`} data-testid={`link-social-image-${i + 1}`}><img src={img} alt={`Lumé community style ${i + 1}`} loading="lazy" /><span><Instagram size={17} /></span></a>)}</div></section>
     {recent.length > 0 && <section className="shell product-section recently"><SectionTitle eyebrow="Still on your mind" title="Recently viewed" /><ProductRow items={recent} /></section>}
   </div>;
